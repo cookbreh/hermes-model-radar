@@ -65,7 +65,6 @@ def init_schema(conn: sqlite3.Connection) -> None:
             input_cache_read_price REAL,
             input_cache_write_price REAL,
             is_free INTEGER,
-            raw_json TEXT,
             PRIMARY KEY (fetched_at, model_id)
         );
 

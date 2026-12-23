@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .db import connect
 
@@ -21,6 +21,7 @@ def build_recommendations() -> list[dict]:
             }
         )
         _save(conn, recs)
+        conn.close()
         return recs
 
     rows = conn.execute(
@@ -52,7 +53,8 @@ def build_recommendations() -> list[dict]:
                     "title": "Low cache reuse — model hopping suspected",
                     "detail": (
                         f"Cache-read share looks low across {len(rows)} models. "
-                        "Stay sticky on one Flash model per session; switch only at task boundaries."
+                        "Stay sticky on one Flash model per session; "
+                        "switch only at task boundaries."
                     ),
                     "severity": "warn",
                 }
@@ -91,7 +93,9 @@ def build_recommendations() -> list[dict]:
             (or_latest,),
         ).fetchall()
         if cheap:
-            listing = ", ".join(f"{c['model_id']} (${(c['prompt_price'] or 0)*1e6:.3f}/M in)" for c in cheap[:5])
+            listing = ", ".join(
+                f"{c['model_id']} (${c['prompt_price'] * 1e6:.3f}/M in)" for c in cheap[:5]
+            )
             recs.append(
                 {
                     "kind": "pricing",
@@ -109,7 +113,8 @@ def build_recommendations() -> list[dict]:
                 "title": f"Top spend model: {top['model']}",
                 "detail": (
                     f"~${float(top['cost'] or 0):.4f} | in={top['tin']} out={top['tout']} "
-                    f"cache_read={top['cread']} cache_write={top['cwrite']} | total~${total_cost:.4f}"
+                    f"cache_read={top['cread']} cache_write={top['cwrite']} | "
+                    f"total~${total_cost:.4f}"
                 ),
                 "severity": "info",
             }
@@ -135,7 +140,7 @@ def build_recommendations() -> list[dict]:
 
 
 def _save(conn, recs: list[dict]) -> None:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     conn.execute("DELETE FROM recommendations")
     for r in recs:
         conn.execute(

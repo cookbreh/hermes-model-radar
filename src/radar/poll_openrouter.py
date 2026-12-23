@@ -1,16 +1,11 @@
 from __future__ import annotations
 
-import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
 from .db import connect
-
-
-FLASH_HINTS = ("flash", "mini", "nano", "small", "haiku", "lite")
-CODING_HINTS = ("coder", "code", "glm", "deepseek", "qwen", "kimi", "minimax", "sonnet")
 
 
 def fetch_models() -> list[dict]:
@@ -25,36 +20,40 @@ def fetch_models() -> list[dict]:
 
 
 def _price(val) -> float | None:
-    if val is None or val == "":
-        return None
     try:
-        return float(val)
+        price = float(val)
     except (TypeError, ValueError):
         return None
+    # OpenRouter uses -1 for routers whose price depends on the model they pick.
+    return price if price >= 0 else None
 
 
 def store_models(models: list[dict]) -> int:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     conn = connect()
     n = 0
     for m in models:
         mid = m.get("id") or ""
         pricing = m.get("pricing") or {}
+        prompt = _price(pricing.get("prompt"))
+        completion = _price(pricing.get("completion"))
         conn.execute(
             """
-            INSERT OR REPLACE INTO openrouter_models VALUES (?,?,?,?,?,?,?,?,?,?)
+            INSERT OR REPLACE INTO openrouter_models (
+                fetched_at, model_id, name, context_length, prompt_price, completion_price,
+                input_cache_read_price, input_cache_write_price, is_free
+            ) VALUES (?,?,?,?,?,?,?,?,?)
             """,
             (
                 now,
                 mid,
                 m.get("name"),
                 m.get("context_length"),
-                _price(pricing.get("prompt")),
-                _price(pricing.get("completion")),
+                prompt,
+                completion,
                 _price(pricing.get("input_cache_read")),
                 _price(pricing.get("input_cache_write")),
-                1 if (_price(pricing.get("prompt")) == 0 and _price(pricing.get("completion")) == 0) else 0,
-                json.dumps(m)[:20000],
+                int(prompt == 0 and completion == 0),
             ),
         )
         n += 1
@@ -66,12 +65,8 @@ def store_models(models: list[dict]) -> int:
 def main() -> None:
     models = fetch_models()
     n = store_models(models)
-    cheap = [
-        m
-        for m in models
-        if (m.get("pricing") or {}).get("prompt") is not None
-        and float((m.get("pricing") or {}).get("prompt") or 99) <= 0.0000003  # ~$0.30/M
-    ]
+    prices = [_price((m.get("pricing") or {}).get("prompt")) for m in models]
+    cheap = [p for p in prices if p is not None and p <= 0.0000003]  # $0.30 per million tokens
     print(f"Stored {n} OpenRouter models; ~{len(cheap)} look cheap on prompt price")
 
 

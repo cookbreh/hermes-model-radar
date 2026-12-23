@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .db import connect
 from .poll_openrouter import fetch_models, store_models
-
 
 WATCHLIST = (
     "z-ai/glm-5.3-flash",
@@ -31,12 +30,15 @@ def ensure_alerts_table(conn) -> None:
     conn.commit()
 
 
-def check_discount_alerts() -> list[dict]:
-    store_models(fetch_models())
+def check_discount_alerts(refresh: bool = True) -> list[dict]:
+    """Find cheap models. Pass refresh=False to use the prices that are already stored."""
+    if refresh:
+        store_models(fetch_models())
     conn = connect()
     ensure_alerts_table(conn)
     latest = conn.execute("SELECT MAX(fetched_at) AS t FROM openrouter_models").fetchone()["t"]
     if not latest:
+        conn.close()
         return []
 
     rows = conn.execute(
@@ -49,7 +51,7 @@ def check_discount_alerts() -> list[dict]:
     ).fetchall()
 
     alerts: list[dict] = []
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     for r in rows:
         mid = r["model_id"] or ""
@@ -64,8 +66,19 @@ def check_discount_alerts() -> list[dict]:
             continue
         if r["is_free"] or usd_in <= 0.08:
             title = f"Deal: {mid}"
-            detail = f"{r['name'] or mid}: ${usd_in:.4f}/M in, ${usd_out:.4f}/M out (free={bool(r['is_free'])})"
-            alerts.append({"title": title, "detail": detail, "model_id": mid, "prompt_price": pp, "completion_price": cp})
+            detail = (
+                f"{r['name'] or mid}: ${usd_in:.4f}/M in, ${usd_out:.4f}/M out "
+                f"(free={bool(r['is_free'])})"
+            )
+            alerts.append(
+                {
+                    "title": title,
+                    "detail": detail,
+                    "model_id": mid,
+                    "prompt_price": pp,
+                    "completion_price": cp,
+                }
+            )
             conn.execute(
                 "INSERT INTO alerts VALUES (?,?,?,?,?,?)",
                 (now, title, detail, mid, pp, cp),
@@ -85,13 +98,28 @@ def check_discount_alerts() -> list[dict]:
     ).fetchall()
     if cheap:
         detail = ", ".join(
-            f"{c['model_id']} (${float(c['prompt_price'])*1e6:.3f}/M in)" for c in cheap
+            f"{c['model_id']} (${float(c['prompt_price']) * 1e6:.3f}/M in)" for c in cheap
         )
         title = "Cheapest Flash-class right now"
-        alerts.append({"title": title, "detail": detail, "model_id": cheap[0]["model_id"], "prompt_price": cheap[0]["prompt_price"], "completion_price": cheap[0]["completion_price"]})
+        alerts.append(
+            {
+                "title": title,
+                "detail": detail,
+                "model_id": cheap[0]["model_id"],
+                "prompt_price": cheap[0]["prompt_price"],
+                "completion_price": cheap[0]["completion_price"],
+            }
+        )
         conn.execute(
             "INSERT INTO alerts VALUES (?,?,?,?,?,?)",
-            (now, title, detail, cheap[0]["model_id"], cheap[0]["prompt_price"], cheap[0]["completion_price"]),
+            (
+                now,
+                title,
+                detail,
+                cheap[0]["model_id"],
+                cheap[0]["prompt_price"],
+                cheap[0]["completion_price"],
+            ),
         )
 
     conn.commit()

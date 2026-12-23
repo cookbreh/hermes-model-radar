@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
+from .config import hermes_home
 from .db import connect
 
 
 def hermes_state_path() -> Path:
-    home = Path(os.environ.get("HERMES_HOME", "/root/.hermes"))
-    return home / "state.db"
+    return hermes_home() / "state.db"
 
 
 def snapshot_usage() -> dict:
@@ -18,18 +17,31 @@ def snapshot_usage() -> dict:
     if not state.exists():
         raise FileNotFoundError(f"Hermes state.db not found at {state}")
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     src = sqlite3.connect(f"file:{state}?mode=ro", uri=True)
     src.row_factory = sqlite3.Row
     dst = connect()
 
+    # Hermes keeps one row per task and billing route. Add them up, because the
+    # radar stores one row per session and model. Hermes also saves an unknown
+    # actual cost as 0, so use the estimate for those rows.
     usage_rows = src.execute(
         """
-        SELECT session_id, model, billing_provider, task, api_call_count,
-               input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
-               reasoning_tokens, estimated_cost_usd, actual_cost_usd,
-               first_seen, last_seen
+        SELECT session_id, model,
+               MAX(billing_provider) AS billing_provider,
+               GROUP_CONCAT(DISTINCT task) AS task,
+               SUM(api_call_count) AS api_call_count,
+               SUM(input_tokens) AS input_tokens,
+               SUM(output_tokens) AS output_tokens,
+               SUM(cache_read_tokens) AS cache_read_tokens,
+               SUM(cache_write_tokens) AS cache_write_tokens,
+               SUM(reasoning_tokens) AS reasoning_tokens,
+               SUM(estimated_cost_usd) AS estimated_cost_usd,
+               SUM(COALESCE(NULLIF(actual_cost_usd, 0), estimated_cost_usd, 0)) AS actual_cost_usd,
+               MIN(first_seen) AS first_seen,
+               MAX(last_seen) AS last_seen
         FROM session_model_usage
+        GROUP BY session_id, model
         """
     ).fetchall()
 
@@ -101,7 +113,10 @@ def snapshot_usage() -> dict:
 
 def main() -> None:
     result = snapshot_usage()
-    print(f"Collected {result['usage_rows']} usage rows, {result['sessions']} sessions @ {result['snapshot_at']}")
+    print(
+        f"Collected {result['usage_rows']} usage rows, "
+        f"{result['sessions']} sessions @ {result['snapshot_at']}"
+    )
 
 
 if __name__ == "__main__":

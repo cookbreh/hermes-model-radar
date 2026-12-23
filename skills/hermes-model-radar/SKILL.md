@@ -13,7 +13,7 @@ metadata:
 
 # Hermes Model Radar
 
-Upgrade-safe sidecar analytics for this VPS Hermes install.
+Sidecar analytics for a Hermes install. It stays outside Hermes itself, so updates do not remove it.
 
 ## When to Use
 
@@ -24,22 +24,17 @@ Upgrade-safe sidecar analytics for this VPS Hermes install.
 
 ## Commands (run via terminal)
 
-Working directory: `/root/hermes-model-radar`
+The helper script expects the project in `~/hermes-model-radar`. Set `RADAR_HOME` if it is somewhere else.
 
 ```bash
-cd /root/hermes-model-radar
+cd "${RADAR_HOME:-$HOME/hermes-model-radar}"
 source .venv/bin/activate
-export PYTHONPATH=src
-# load keys
-set -a; source /root/.hermes/.env; set +a
 
-python -m radar.cli_report report
-python -m radar.cli_report alerts
-python -m radar.cli_report apply --preview
-python -m radar.cli_report apply
+radar report
+radar alerts
+radar apply --preview
+radar apply
 ```
-
-Dashboard: `http://62.238.127.240:8501`
 
 ## Safety
 

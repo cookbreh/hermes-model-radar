@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 
 from .alerts import check_discount_alerts
 from .apply import apply_recommended_routing, preview_routing

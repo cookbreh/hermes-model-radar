@@ -1,6 +1,16 @@
 .venv/
 __pycache__/
 *.pyc
-data/*.db
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Local data and logs
+/data/
+/demo/
+*.log
+*.pid
+
+# Secrets
 .env
 .streamlit/

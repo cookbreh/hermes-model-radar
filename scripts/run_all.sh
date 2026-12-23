@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
+# Collect usage, refresh prices and print the report. Suitable for cron.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source .venv/bin/activate
-# load openrouter key from hermes env if present
-if [[ -f /root/.hermes/.env ]]; then
+
+env_file="${HERMES_HOME:-$HOME/.hermes}/.env"
+if [[ -f "$env_file" ]]; then
   set -a
-  # shellcheck disable=SC1091
-  source /root/.hermes/.env
+  # shellcheck disable=SC1090
+  source "$env_file"
   set +a
 fi
-python -m src.radar.collect
-python -m src.radar.poll_openrouter
-python -m src.radar.recommend
-echo "Dashboard: streamlit run src/radar/dashboard.py --server.port 8501 --server.address 0.0.0.0"
+
+radar report
